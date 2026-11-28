@@ -36,4 +36,6 @@ for _, r in seg.iterrows():
                  "length_m": round(r.length_m, 1),
                  "canopy_pct": round(100 * (canopy[m] > 0).mean()),
                  "midday_mean": round(r.midday_mean, 1)})
-print(pd.DataFrame(rows).to_string(index=False))
+table = pd.DataFrame(rows)
+print(table.to_string(index=False))
+table[['segment_id', 'canopy_pct']].to_csv(paths.where(label, 'outputs') / 'route_canopy.csv', index=False)
