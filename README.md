@@ -1,13 +1,13 @@
 # streetview-pipeline
 
 Part of the thesis **"A Spatial Analytical Framework for Climate Exposure and Women's Presence on Indian Streets"** (IAAC, MUPD 2026-27).
-Status: work in progress. Last updated 28 Nov 2026.
+Status: work in progress. Last updated 29 Nov 2026.
 
 ## What this does
 
-It turns a street video into a table: how many people are on each street piece, how many of them walk, how many ride a two-wheeler, and the share of visually inferred women, next to the heat (UTCI) and tree cover of that street piece. Results are reported only in aggregate.
+It turns a street video into a table: how many people are on each street piece, how many of them walk, how many ride a two-wheeler, and the share of visually inferred women, next to the heat (UTCI), tree cover and flood exposure of that street piece. Results are reported only in aggregate.
 
-The goal is one repeatable pipeline that works for any city. Flood and air layers will join the same table by street piece and time of day.
+The goal is one repeatable pipeline that works for any city. The heat and flood layers are built. The air layer will join the same table by street piece and time of day.
 
 ## Pipeline (one video at a time)
 
@@ -20,7 +20,7 @@ The goal is one repeatable pipeline that works for any city. Flood and air layer
 | 5 | `code/2_analyse/summarise.py` | Counts per group and the women's share as a range. |
 | 6 | `code/3_visuals/export_frames.py` | Saves annotated frames of the video into `outputs/frames/`. Local only, because the pictures show real people. |
 | 7 | `code/2_analyse/encounters_by_segment.py` | Places every person on a street segment, using the video time and a small anchors file (see "Placing people on the street"). Writes people per 100 m of filmed street. |
-| 8 | `code/2_analyse/build_street_table.py` | Joins people counts, heat and canopy into one row per street segment (`street_table.csv`). |
+| 8 | `code/2_analyse/build_street_table.py` | Joins people counts, heat, canopy and flood into one row per street segment (`street_table.csv`). |
 | 9 | `code/3_visuals/export_route_gpkg.py` | Writes the street table onto the street lines for QGIS. A partly filmed segment is cut to the filmed length. |
 | 10 | `code/3_visuals/export_encounter_points.py` | One point per person on the street line, for a map coloured by woman, man or uncertain. |
 
@@ -29,6 +29,14 @@ The goal is one repeatable pipeline that works for any city. Flood and air layer
 Built after the method of Colaninno et al. (2025): hourly UTCI from the SOLWEIG model, grouped into time windows, per street segment. It is computed once for the whole Nanganallur box (3,626 street segments) and any route inside the box is cut out afterwards. Scripts are in `code/4_hazards/heat/` and run in their own Python 3.12 environment (`requirements-heat.txt`). Data sources, settings, time windows and limits are written in `docs/heat_data_sources.md`.
 
 Windows (Chennai time): morning 6 to 10 am, midday 10 am to 3 pm, afternoon 3 to 5 pm. There is no evening or night window yet, because the model needs sun.
+
+## Flood layer (branch `flood-layer`)
+
+Built from a digital elevation model, so the same method runs in any city. The Copernicus GLO-30 DEM (30 m) is processed once per city window with pysheds. HAND (height above the nearest drainage) and dip depth (how deep water can pond in a hole in the ground) are calculated for every cell, then sampled every 10 m along each street segment. Scripts are in `code/4_hazards/flood/`. Data sources, settings and limits are written in `docs/flood_data_sources.md`.
+
+Per street segment the table gets `hand_median_m`, `hand_min_m` and `dip_max_m`. A low HAND means the street sits close to where water collects.
+
+The Chennai flood zones from the Greater Chennai Corporation (via OpenCity) are used as a check of this method. They are not the main layer, because they exist for Chennai only. They add `flood_class` (none, Very Low to Very High) and `flood_rank` to the table.
 
 ## Placing people on the street
 
@@ -68,6 +76,19 @@ python code/3_visuals/export_route_gpkg.py video5
 python code/3_visuals/export_encounter_points.py video5
 ```
 
+Flood (heat environment, once per city window, then per video):
+
+```
+python code/4_hazards/flood/4_prepare_dem.py
+python code/4_hazards/flood/5_hand_and_dips.py
+python code/4_hazards/flood/6_route_dem.py video5
+python code/4_hazards/flood/2_route_flood.py video5
+python code/2_analyse/build_street_table.py video5
+python code/3_visuals/export_route_gpkg.py video5
+```
+
+The `2_route_flood.py` line is the Chennai check, so skip it in other cities.
+
 The main environment ran on Python 3.14, CPU only. The first run downloads model weights (YOLO11s about 18 MB, CLIP about 1.7 GB). Steps 1 and 2 take a few minutes per video. The other steps take seconds.
 
 ## First result: Chennai (Nanganallur), video 5, midday, 2 min 20 s
@@ -96,6 +117,7 @@ The share is a range: the low end counts uncertain people as men, the high end c
 - The gender guess relies on clothing and view. It is weaker from behind and in dim light.
 - Informal visual checks are a draft. A proper labelled validation sample is planned.
 - Heat: one mild-season day (22 Nov). A hot-season day (April) is planned. See `docs/heat_data_sources.md` for the other limits.
+- Flood: the DEM has 30 m cells, wider than a street, and includes buildings and bridges. The stream rule (1,000 cells) is a first guess and not yet tested. Dip depth has no cut-off yet. On video 5 the HAND ranking matches the Chennai flood zones, but that is 13 segments on one road.
 - Only one daytime video has been run. The night video is untested.
 
 ## Data and privacy
@@ -107,7 +129,7 @@ Videos, pictures of people and model files are not in the repo. The tables hold 
 1. Final routes from the next rounds, then the same steps for each video.
 2. GPS logger app for new rides, so anchors can be built automatically.
 3. Decide whether heat enters as a predictor of women's presence or as a risk output.
-4. Hot-season reference day for heat, and a measure for evening and night.
+4. Flood: test the stream rule, compare HAND and dips with the Chennai zones over the whole city, fix class breaks so cities share one scale. Then a hot-season reference day for heat, a measure for evening and night, and the air layer.
 5. A labelled validation sample to report error rates.
 
 ## Questions for review
