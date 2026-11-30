@@ -1,13 +1,13 @@
 # streetview-pipeline
 
 Part of the thesis **"A Spatial Analytical Framework for Climate Exposure and Women's Presence on Indian Streets"** (IAAC, MUPD 2026-27).
-Status: work in progress. Last updated 29 Nov 2026.
+Status: work in progress. Last updated 1 Dec 2026.
 
 ## What this does
 
 It turns a street video into a table: how many people are on each street piece, how many of them walk, how many ride a two-wheeler, and the share of visually inferred women, next to the heat (UTCI), tree cover and flood exposure of that street piece. Results are reported only in aggregate.
 
-The goal is one repeatable pipeline that works for any city. The heat and flood layers are built. The air layer will join the same table by street piece and time of day.
+The goal is one repeatable pipeline that works for any city. The heat, flood and air layers are built for the pilot video, and so are three street-element layers (cars, footpath, trees). They join the same table by street piece. Maintenance is next.
 
 ## Pipeline (one video at a time)
 
@@ -37,6 +37,36 @@ Built from a digital elevation model, so the same method runs in any city. The C
 Per street segment the table gets `hand_median_m`, `hand_min_m` and `dip_max_m`. A low HAND means the street sits close to where water collects.
 
 The Chennai flood zones from the Greater Chennai Corporation (via OpenCity) are used as a check of this method. They are not the main layer, because they exist for Chennai only. They add `flood_class` (none, Very Low to Very High) and `flood_rank` to the table.
+
+## Air layer (branch `air-layer`)
+
+The third hazard layer. Scripts are in `code/4_hazards/air/`, numbered like the flood scripts, and the last one writes `route_air.csv` by `segment_id`. The OpenAQ key is read from the environment variable `OPENAQ_API_KEY` and is never stored in the repo.
+
+Per street segment the pilot has two parts:
+
+- **Background air:** PM2.5 and NO2 from OpenAQ stations. The value is the same on every segment, because there is no street-level sensor.
+- **Street traffic:** vehicles are counted from the video and grouped into rough bands per 100 m. Only moving or occupied vehicles count as traffic. A parked vehicle is one with nobody on it.
+
+The automatic rule for an occupied bike is `rider_geo >= 0.3`. On video 5 it flagged 7 bikes, while 21 were counted by hand. So the automatic count is a lower bound for occupied bikes, and the pilot bands use the hand counts. Four segments shorter than 30 m are not rated.
+
+## Modifier layers (branch `modifiers-layer`)
+
+Street elements that change how exposed a street is. Scripts are in `code/5_modifiers/`.
+
+| Step | Script | What it does |
+|---|---|---|
+| 1 | `1_cars.py` | Counts bikes and 4-wheelers (car, truck, bus together) per segment and per 100 m. Writes `route_cars.csv`. |
+| 2, 3 | `2_segment_test.py`, `3_segment_test_mapillary.py` | Test two segmentation models on 6 frames. SegFormer-b0 (Cityscapes) was rejected for footpaths. Mask2Former Swin-Large (Mapillary Vistas) was chosen. |
+| 4 | `4_label_footpaths.py` | Click tool: draw the footpath on a frame every 4 s. Saves `footpath_labels.json`. |
+| 5 | `5_footpath_learn.py` | Learns "footpath" from the hand-drawn shapes (DINOv2 patch features, Mapillary class shares, position, then a small logistic regression). Tests on held-out frames. |
+| 6 | `6_seconds_to_segments.py` | Turns video seconds into route distance and then a street segment. |
+| 7 | `7_footpath_trees_by_segment.py` | Applies the learned model to every second. Writes `route_footpath_trees.csv`. |
+
+**Cars.** Two parked-bike columns are kept: `bikes_no_rider` (automatic, an upper bound for parked bikes) and `parked_bikes_hand` (pilot only, from hand counts). The 4-wheeler column has no parked split.
+
+**Footpath.** Indian footpaths are low and often sit in front of shopfronts, so a generic sidewalk class misses them. The learner was trained on 35 hand-labelled frames of video 5 (15 with a footpath). Two measures per segment: `footpath_present` (share of seconds with a footpath) and `footpath_share` (footpath area over ground area in the frame). Width in metres is not possible from a shirt-pocket video.
+
+**Trees.** Green view is the share of the frame that is vegetation. The comparison with satellite canopy (`route_canopy.csv`) is still to do.
 
 ## Placing people on the street
 
@@ -89,6 +119,20 @@ python code/3_visuals/export_route_gpkg.py video5
 
 The `2_route_flood.py` line is the Chennai check, so skip it in other cities.
 
+Air: run the numbered scripts in `code/4_hazards/air/` in order (heat environment). Set `OPENAQ_API_KEY` first.
+
+Modifier layers (run from the repo root):
+
+```
+python code/5_modifiers/1_cars.py video5                  # heat environment
+python code/5_modifiers/4_label_footpaths.py              # main environment, click tool
+python code/5_modifiers/5_footpath_learn.py               # main environment
+python code/5_modifiers/6_seconds_to_segments.py          # heat environment
+python code/5_modifiers/7_footpath_trees_by_segment.py    # main environment
+```
+
+The segmentation model (Mask2Former, 866 MB) downloads on first use and needs `scipy`.
+
 The main environment ran on Python 3.14, CPU only. The first run downloads model weights (YOLO11s about 18 MB, CLIP about 1.7 GB). Steps 1 and 2 take a few minutes per video. The other steps take seconds.
 
 ## First result: Chennai (Nanganallur), video 5, midday, 2 min 20 s
@@ -107,6 +151,7 @@ The share is a range: the low end counts uncertain people as men, the high end c
 - **Movement label:** share of a person's pictures where at least 30% of the person's box lies inside a bike box. At least 0.6 gives on_two_wheeler, 0.3 to 0.6 gives unsure, below 0.3 gives walking. The cut points were set by eye on this one video.
 - **Gender guess:** probability of "woman" at least 0.65 gives woman, at most 0.35 gives man, anything between gives uncertain.
 - **People per 100 m:** countable people on a segment divided by the filmed length of that segment.
+- **Occupied bike (air and cars):** `rider_geo >= 0.3`. Segments under 30 m are not rated.
 
 ## Known limits
 
@@ -118,6 +163,11 @@ The share is a range: the low end counts uncertain people as men, the high end c
 - Informal visual checks are a draft. A proper labelled validation sample is planned.
 - Heat: one mild-season day (22 Nov). A hot-season day (April) is planned. See `docs/heat_data_sources.md` for the other limits.
 - Flood: the DEM has 30 m cells, wider than a street, and includes buildings and bridges. The stream rule (1,000 cells) is a first guess and not yet tested. Dip depth has no cut-off yet. On video 5 the HAND ranking matches the Chennai flood zones, but that is 13 segments on one road.
+- Air: background values are the same on every segment. Street differences come only from traffic.
+- Parked bikes: the automatic rule has low recall (7 flagged, 21 hand counted). Motion, flow and position clues did not separate the 13 hand labels.
+- The 4-wheeler column mixes parked and moving vehicles. In video 5 most are probably parked, which is not confirmed.
+- Footpath model: tested on 9 held-out frames of one video (IoU 0.53, against 0.30 for the Mapillary sidewalk class alone). The frames come from the same video as the training frames, so this is not an independent test. A second video is needed.
+- Segments shorter than 30 m are not rated in air and cars.
 - Only one daytime video has been run. The night video is untested.
 
 ## Data and privacy
@@ -129,8 +179,13 @@ Videos, pictures of people and model files are not in the repo. The tables hold 
 1. Final routes from the next rounds, then the same steps for each video.
 2. GPS logger app for new rides, so anchors can be built automatically.
 3. Decide whether heat enters as a predictor of women's presence or as a risk output.
-4. Flood: test the stream rule, compare HAND and dips with the Chennai zones over the whole city, fix class breaks so cities share one scale. Then a hot-season reference day for heat, a measure for evening and night, and the air layer.
+4. Flood: test the stream rule, compare HAND and dips with the Chennai zones over the whole city, fix class breaks so cities share one scale. Then a hot-season reference day for heat and a measure for evening and night.
 5. A labelled validation sample to report error rates.
+6. Trees: compare green view with satellite canopy.
+7. Footpath: usable share (footpath minus parked vehicles), and a test on a second video.
+8. Maintenance layer: define it, then build it.
+9. Label about 10 fresh bikes to test the 0.3 rider rule.
+10. Air: a street-level method for the actual route, and an automatic parked or occupied classifier.
 
 ## Questions for review
 
