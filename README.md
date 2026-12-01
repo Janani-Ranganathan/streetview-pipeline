@@ -193,3 +193,27 @@ Videos, pictures of people and model files are not in the repo. The tables hold 
 2. What is the best way to validate visually inferred gender when only aggregates are reported?
 3. Is placing people on streets with a few landmark anchors good enough for a prototype, or should we wait for GPS?
 4. Should heat be a predictor of women's presence, or the hazard in a risk output?
+## Footpath, obstacles and trees (video5 pilot)
+
+Scripts are in `code/5_modifiers` (modifiers) and `code/4_hazards/heat` (shade). Run them in number order. Segments with less than 30 m filmed are marked too short.
+
+| Script | What it does | Output |
+|---|---|---|
+| `8_trees_compare.py` | Compares satellite canopy with green view | `trees_compare.csv` |
+| `9_tree_shade_footpath.py` | Tree shade on the footpath from green view. Tested, did not work on 7 hand-checked frames | `route_tree_shade.csv` |
+| `heat/11_solweig_shadow.py`, `heat/12_segment_shade.py` | Modelled midday shade per segment (SOLWEIG, building plus trees) | `route_shade.csv` |
+| `11_trees_table.py` | Joins canopy, green view, tree shade and modelled shade | `route_trees.csv` |
+| `12_usable_footpath.py` | Footpath patches divided by footpath plus touching vehicle patches | `route_usable_footpath.csv` |
+| `13_footpath_obstacles.py` | Poles and signs, street furniture, animals and carts near the footpath | `route_footpath_obstacles.csv` |
+| `14_frontage_vehicles.py` | Building-line rule for parked vehicles. Tested, not used (too loose) | `route_frontage_vehicles.csv` |
+| `15_obstacles_table.py` | Joins footpath, obstacles and Cars parked bike columns | `route_obstacles_table.csv` |
+| `16_surface_condition.py` | Potholes, standing water, manholes from the segmentation model. Tested, not used | `route_surface_condition.csv` |
+
+### Known limits
+- One video (22 Nov), 3 to 11 footpath seconds per segment. Nothing is validated.
+- Canopy and green view disagree (rho -0.03, n=9). They measure different things.
+- Modelled shade is buildings plus trees and uses the same canopy file as the canopy column.
+- A footpath fully covered by parked vehicles is detected as no footpath, so blocking may be higher than shown.
+- Usable share depends on the reach setting (3 patches). Vendor stalls are sometimes labelled as vehicles.
+- Parked bike columns come from hand counts on the pilot and cover bikes only.
+- Surface classes (pothole, water, manhole) fired on coloured objects on the road and missed real damage. Maintenance stays planned, with hand labels as the next step.
