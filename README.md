@@ -161,22 +161,22 @@ Scripts 11 to 16 in that folder are clue and review steps (flow, occupied by seg
 Modifier layers (run from the repo root):
 
 ```
-python code/5_modifiers/1_cars.py video5                  # heat environment
-python code/5_modifiers/4_label_footpaths.py              # main environment, click tool
-python code/5_modifiers/5_footpath_learn.py               # main environment
-python code/5_modifiers/6_seconds_to_segments.py          # heat environment
-python code/5_modifiers/7_footpath_trees_by_segment.py    # main environment
-python code/5_modifiers/8_trees_compare.py
-python code/5_modifiers/9_tree_shade_footpath.py
-python code/4_hazards/heat/11_solweig_shadow.py           # heat environment, add "test" for a one-hour test
-python code/4_hazards/heat/12_segment_shade.py            # heat environment
-python code/5_modifiers/11_trees_table.py                 # heat environment
-python code/5_modifiers/12_usable_footpath.py
-python code/5_modifiers/13_footpath_obstacles.py
-python code/5_modifiers/15_obstacles_table.py             # heat environment
+python code/5_modifiers/1_cars.py video5                       # heat environment
+python code/5_modifiers/4_label_footpaths.py video5            # main environment, click tool
+python code/5_modifiers/5_footpath_learn.py video5             # main environment
+python code/5_modifiers/6_seconds_to_segments.py video5        # heat environment
+python code/5_modifiers/7_footpath_trees_by_segment.py video5  # main environment
+python code/5_modifiers/8_trees_compare.py video5
+python code/5_modifiers/9_tree_shade_footpath.py video5
+python code/4_hazards/heat/11_solweig_shadow.py                # heat environment, add "test" for a one-hour test
+python code/4_hazards/heat/12_segment_shade.py                 # heat environment
+python code/5_modifiers/11_trees_table.py video5               # heat environment
+python code/5_modifiers/12_usable_footpath.py video5
+python code/5_modifiers/13_footpath_obstacles.py video5
+python code/5_modifiers/15_obstacles_table.py video5           # heat environment
 ```
 
-Scripts 10, 14 and 16 are checks and tests, run the same way. Some modifier scripts ask for the video file path or the video label. If a script stops with a usage message, follow it.
+Scripts 14 and 16 (tests) take `video5` the same way. Script 10 takes the video file path instead, for example `python code/5_modifiers/10_shade_check_frames.py "<path to the video>"`. Scripts 8, 9, 11 and 15 use `video5` when no label is given.
 
 The segmentation model (Mask2Former, 866 MB) downloads on first use and needs `scipy`.
 
