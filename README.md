@@ -7,7 +7,7 @@ Status: work in progress. Last updated 1 Dec 2026.
 
 It turns a street video into a table: how many people are on each street piece, how many of them walk, how many ride a two-wheeler, and the share of visually inferred women, next to the heat (UTCI), tree cover and flood exposure of that street piece. Results are reported only in aggregate.
 
-The goal is one repeatable pipeline that works for any city. The heat, flood and air layers are built for the pilot video, and so are three street-element layers (cars, footpath, trees). They join the same table by street piece. Maintenance is next.
+The goal is one repeatable pipeline that works for any city. The heat, flood and air layers are built for the pilot video, and so are four street-element layers (cars, footpath, trees, obstacles). They join the same table by street piece. Maintenance is planned, with no results yet.
 
 ## Pipeline (one video at a time)
 
@@ -38,9 +38,9 @@ Per street segment the table gets `hand_median_m`, `hand_min_m` and `dip_max_m`.
 
 The Chennai flood zones from the Greater Chennai Corporation (via OpenCity) are used as a check of this method. They are not the main layer, because they exist for Chennai only. They add `flood_class` (none, Very Low to Very High) and `flood_rank` to the table.
 
-## Air layer (branch `air-layer`)
+## Air layer (branches `air-layer` and `modifiers-layer`)
 
-The third hazard layer. Scripts are in `code/4_hazards/air/`, numbered like the flood scripts, and the last one writes `route_air.csv` by `segment_id`. The OpenAQ key is read from the environment variable `OPENAQ_API_KEY` and is never stored in the repo.
+The third hazard layer. Scripts are in `code/4_hazards/air/`, numbered in run order. `3_route_air.py` writes the background values by `segment_id` and the last script, `19_pilot_air_table.py`, writes the pilot table `air_pilot.csv`. The OpenAQ key is read from the environment variable `OPENAQ_API_KEY` and is never stored in the repo. Sources, steps and limits are written in `docs/air_data_sources.md`.
 
 Per street segment the pilot has two parts:
 
@@ -51,7 +51,7 @@ The automatic rule for an occupied bike is `rider_geo >= 0.3`. On video 5 it fla
 
 ## Modifier layers (branch `modifiers-layer`)
 
-Street elements that change how exposed a street is. Scripts are in `code/5_modifiers/`.
+Street elements that change how exposed a street is. Scripts are in `code/5_modifiers/`, and the shade scripts are in `code/4_hazards/heat/`. Methods, failed attempts and limits are written in `docs/modifier_layers.md`.
 
 | Step | Script | What it does |
 |---|---|---|
@@ -61,12 +61,26 @@ Street elements that change how exposed a street is. Scripts are in `code/5_modi
 | 5 | `5_footpath_learn.py` | Learns "footpath" from the hand-drawn shapes (DINOv2 patch features, Mapillary class shares, position, then a small logistic regression). Tests on held-out frames. |
 | 6 | `6_seconds_to_segments.py` | Turns video seconds into route distance and then a street segment. |
 | 7 | `7_footpath_trees_by_segment.py` | Applies the learned model to every second. Writes `route_footpath_trees.csv`. |
+| 8 | `8_trees_compare.py` | Compares satellite canopy with green view. Writes `trees_compare.csv`. |
+| 9 | `9_tree_shade_footpath.py` | Tree shade on the footpath from green view. Tested, did not work on 7 hand-checked frames. Writes `route_tree_shade.csv`. |
+| 10 | `10_shade_check_frames.py` | Saves frames for checking shade by eye. |
+| heat 11, 12 | `heat/11_solweig_shadow.py`, `heat/12_segment_shade.py` | Modelled midday shade per segment from SOLWEIG (buildings and trees). Writes `route_shade.csv`. |
+| 11 | `11_trees_table.py` | Joins canopy, green view, tree shade and modelled shade into `route_trees.csv`. |
+| 12 | `12_usable_footpath.py` | Usable footpath share: footpath patches divided by footpath plus vehicle patches touching it. Writes `route_usable_footpath.csv`. |
+| 13 | `13_footpath_obstacles.py` | Poles and signs, street furniture, animals and carts near the footpath. Writes `route_footpath_obstacles.csv`. |
+| 14 | `14_frontage_vehicles.py` | Building-line rule for parked vehicles. Tested, not used (it flagged almost every vehicle). |
+| 15 | `15_obstacles_table.py` | Joins footpath, obstacles and the Cars parked-bike columns into `route_obstacles_table.csv`. |
+| 16 | `16_surface_condition.py` | Potholes, standing water and manholes from the segmentation model. Tested, not used. |
 
 **Cars.** Two parked-bike columns are kept: `bikes_no_rider` (automatic, an upper bound for parked bikes) and `parked_bikes_hand` (pilot only, from hand counts). The 4-wheeler column has no parked split.
 
-**Footpath.** Indian footpaths are low and often sit in front of shopfronts, so a generic sidewalk class misses them. The learner was trained on 35 hand-labelled frames of video 5 (15 with a footpath). Two measures per segment: `footpath_present` (share of seconds with a footpath) and `footpath_share` (footpath area over ground area in the frame). Width in metres is not possible from a shirt-pocket video.
+**Footpath.** Indian footpaths are low and often sit in front of shopfronts, so a generic sidewalk class misses them. The learner was trained on 35 hand-labelled frames of video 5 (15 with a footpath). Three measures per segment: `footpath_present` (share of seconds with a footpath), `footpath_share` (footpath area over ground area in the frame) and usable share (footpath not covered by vehicles). Width in metres is not possible from a shirt-pocket video.
 
-**Trees.** Green view is the share of the frame that is vegetation. The comparison with satellite canopy (`route_canopy.csv`) is still to do.
+**Obstacles.** Poles, lights and signs, street furniture (bins, benches, boxes, hydrants) and stray animals and slow carts are counted near the footpath, as separate columns. People are not counted. Vehicles near the footpath count as mostly parked, and the Cars parked-bike columns sit beside them in the table.
+
+**Trees.** Four measures are kept side by side: satellite canopy (`canopy_pct`), green view (`green_view`, vegetation share of the frame), tree shade on the footpath (tested, failed) and modelled shade (`modelled_shade_hours`, `modelled_shade_share`). Canopy and green view disagree, because they measure different things.
+
+**Maintenance (planned).** The first test used surface classes from the segmentation model. It fired on coloured objects on the road and missed real damage, so there are no Maintenance results. Hand labels are the next step.
 
 ## Placing people on the street
 
@@ -119,7 +133,30 @@ python code/3_visuals/export_route_gpkg.py video5
 
 The `2_route_flood.py` line is the Chennai check, so skip it in other cities.
 
-Air: run the numbered scripts in `code/4_hazards/air/` in order (heat environment). Set `OPENAQ_API_KEY` first.
+Air (heat environment). Set `OPENAQ_API_KEY` first. `2_station_day.py` takes the local date, the others take the video label:
+
+```
+python code/4_hazards/air/1_find_stations.py
+python code/4_hazards/air/2_station_day.py 2026-11-22
+python code/4_hazards/air/3_route_air.py video5
+python code/4_hazards/air/4_road_distance.py video5
+python code/4_hazards/air/5_track_vehicles.py video5
+python code/4_hazards/air/6_vehicles_by_segment.py video5
+python code/4_hazards/air/7_segment_windows.py video5
+python code/4_hazards/air/8_vehicle_motion.py video5
+```
+
+Then the occupied-vehicle clues and the final table (scripts 9 to 19, same pattern, in number order):
+
+```
+python code/4_hazards/air/9_review_sheets.py video5
+python code/4_hazards/air/10_rider_clue.py video5
+python code/4_hazards/air/17_rider_geometry.py video5
+python code/4_hazards/air/18_occupied_final.py video5
+python code/4_hazards/air/19_pilot_air_table.py video5
+```
+
+Scripts 11 to 16 in that folder are clue and review steps (flow, occupied by segment, position, lateral speed, moments, flagged list). They run the same way, `python code/4_hazards/air/<script>.py video5`.
 
 Modifier layers (run from the repo root):
 
@@ -129,7 +166,17 @@ python code/5_modifiers/4_label_footpaths.py              # main environment, cl
 python code/5_modifiers/5_footpath_learn.py               # main environment
 python code/5_modifiers/6_seconds_to_segments.py          # heat environment
 python code/5_modifiers/7_footpath_trees_by_segment.py    # main environment
+python code/5_modifiers/8_trees_compare.py
+python code/5_modifiers/9_tree_shade_footpath.py
+python code/4_hazards/heat/11_solweig_shadow.py           # heat environment, add "test" for a one-hour test
+python code/4_hazards/heat/12_segment_shade.py            # heat environment
+python code/5_modifiers/11_trees_table.py                 # heat environment
+python code/5_modifiers/12_usable_footpath.py
+python code/5_modifiers/13_footpath_obstacles.py
+python code/5_modifiers/15_obstacles_table.py             # heat environment
 ```
+
+Scripts 10, 14 and 16 are checks and tests, run the same way. Some modifier scripts ask for the video file path or the video label. If a script stops with a usage message, follow it.
 
 The segmentation model (Mask2Former, 866 MB) downloads on first use and needs `scipy`.
 
@@ -152,6 +199,7 @@ The share is a range: the low end counts uncertain people as men, the high end c
 - **Gender guess:** probability of "woman" at least 0.65 gives woman, at most 0.35 gives man, anything between gives uncertain.
 - **People per 100 m:** countable people on a segment divided by the filmed length of that segment.
 - **Occupied bike (air and cars):** `rider_geo >= 0.3`. Segments under 30 m are not rated.
+- **Usable footpath share:** footpath patches divided by footpath patches plus vehicle patches within 3 patches of the footpath. Needs at least 3 footpath seconds per segment.
 
 ## Known limits
 
@@ -167,7 +215,10 @@ The share is a range: the low end counts uncertain people as men, the high end c
 - Parked bikes: the automatic rule has low recall (7 flagged, 21 hand counted). Motion, flow and position clues did not separate the 13 hand labels.
 - The 4-wheeler column mixes parked and moving vehicles. In video 5 most are probably parked, which is not confirmed.
 - Footpath model: tested on 9 held-out frames of one video (IoU 0.53, against 0.30 for the Mapillary sidewalk class alone). The frames come from the same video as the training frames, so this is not an independent test. A second video is needed.
-- Segments shorter than 30 m are not rated in air and cars.
+- Footpath and obstacles: 3 to 11 footpath seconds per segment on one video. A footpath fully covered by parked vehicles is detected as no footpath, so blocking may be higher than shown. Usable share depends on the reach setting (3 patches). Vendor stalls are sometimes labelled as vehicles. Furniture and animal counts are not checked by eye.
+- Trees: canopy and green view disagree (rho -0.03, n=9). Modelled shade covers buildings and trees and uses the same canopy file as the canopy column. Tree shade from green view failed on 7 hand-checked frames.
+- Maintenance: no result. The segmentation surface classes fired on coloured objects and missed real damage.
+- Segments shorter than 30 m are not rated in air, cars, trees, footpath and obstacles.
 - Only one daytime video has been run. The night video is untested.
 
 ## Data and privacy
@@ -181,9 +232,9 @@ Videos, pictures of people and model files are not in the repo. The tables hold 
 3. Decide whether heat enters as a predictor of women's presence or as a risk output.
 4. Flood: test the stream rule, compare HAND and dips with the Chennai zones over the whole city, fix class breaks so cities share one scale. Then a hot-season reference day for heat and a measure for evening and night.
 5. A labelled validation sample to report error rates.
-6. Trees: compare green view with satellite canopy.
-7. Footpath: usable share (footpath minus parked vehicles), and a test on a second video.
-8. Maintenance layer: define it, then build it.
+6. Trees: decide which measure leads for a walking woman, and retry tree shade on the footpath with the actual videos.
+7. Footpath and obstacles: test on a second video.
+8. Maintenance: hand-label garbage, broken slabs and litter, then count by segment.
 9. Label about 10 fresh bikes to test the 0.3 rider rule.
 10. Air: a street-level method for the actual route, and an automatic parked or occupied classifier.
 
@@ -193,27 +244,3 @@ Videos, pictures of people and model files are not in the repo. The tables hold 
 2. What is the best way to validate visually inferred gender when only aggregates are reported?
 3. Is placing people on streets with a few landmark anchors good enough for a prototype, or should we wait for GPS?
 4. Should heat be a predictor of women's presence, or the hazard in a risk output?
-## Footpath, obstacles and trees (video5 pilot)
-
-Scripts are in `code/5_modifiers` (modifiers) and `code/4_hazards/heat` (shade). Run them in number order. Segments with less than 30 m filmed are marked too short.
-
-| Script | What it does | Output |
-|---|---|---|
-| `8_trees_compare.py` | Compares satellite canopy with green view | `trees_compare.csv` |
-| `9_tree_shade_footpath.py` | Tree shade on the footpath from green view. Tested, did not work on 7 hand-checked frames | `route_tree_shade.csv` |
-| `heat/11_solweig_shadow.py`, `heat/12_segment_shade.py` | Modelled midday shade per segment (SOLWEIG, building plus trees) | `route_shade.csv` |
-| `11_trees_table.py` | Joins canopy, green view, tree shade and modelled shade | `route_trees.csv` |
-| `12_usable_footpath.py` | Footpath patches divided by footpath plus touching vehicle patches | `route_usable_footpath.csv` |
-| `13_footpath_obstacles.py` | Poles and signs, street furniture, animals and carts near the footpath | `route_footpath_obstacles.csv` |
-| `14_frontage_vehicles.py` | Building-line rule for parked vehicles. Tested, not used (too loose) | `route_frontage_vehicles.csv` |
-| `15_obstacles_table.py` | Joins footpath, obstacles and Cars parked bike columns | `route_obstacles_table.csv` |
-| `16_surface_condition.py` | Potholes, standing water, manholes from the segmentation model. Tested, not used | `route_surface_condition.csv` |
-
-### Known limits
-- One video (22 Nov), 3 to 11 footpath seconds per segment. Nothing is validated.
-- Canopy and green view disagree (rho -0.03, n=9). They measure different things.
-- Modelled shade is buildings plus trees and uses the same canopy file as the canopy column.
-- A footpath fully covered by parked vehicles is detected as no footpath, so blocking may be higher than shown.
-- Usable share depends on the reach setting (3 patches). Vendor stalls are sometimes labelled as vehicles.
-- Parked bike columns come from hand counts on the pilot and cover bikes only.
-- Surface classes (pothole, water, manhole) fired on coloured objects on the road and missed real damage. Maintenance stays planned, with hand labels as the next step.
